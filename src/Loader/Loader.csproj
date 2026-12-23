@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><AssemblyName>FM27VR</AssemblyName><RootNamespace>FM27VR.Loader</RootNamespace></PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(BepInExCore)\BepInEx.Core.dll" />
+    <Reference Include="$(BepInExCore)\BepInEx.Unity.IL2CPP.dll" />
+    <Reference Include="$(BepInExCore)\BepInEx.Unity.Common.dll" />
+    <Reference Include="$(BepInExCore)\Il2CppInterop.Runtime.dll" />
+    <Reference Include="$(BepInExCore)\Il2CppInterop.Common.dll" />
+    <Reference Include="$(BepInExCore)\0Harmony.dll" />
+    <Reference Include="$(Interop)\Il2Cppmscorlib.dll" />
+    <Reference Include="$(Interop)\UnityEngine.CoreModule.dll" />
+  </ItemGroup>
+</Project>

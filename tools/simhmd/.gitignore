@@ -1,0 +1,7 @@
+.toolchain/
+state/
+*.exe
+*.dll
+*.pdb
+*.lib
+simhmd/resources/

@@ -1,0 +1,14 @@
+# build output
+obj/
+bin/
+release/
+
+# simulated headset: downloaded tools, builds, run state
+tools/simhmd/.toolchain/
+tools/simhmd/state/
+tools/simhmd/simhmd/bin/
+tools/simhmd/*.exe
+tools/simhmd/*.pdb
+tools/simhmd/*.dll
+tools/simhmd/*.png
+tools/simhmd/simhmd/resources/
