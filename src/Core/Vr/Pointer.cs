@@ -28,7 +28,8 @@ public sealed class Pointer
     private float _wheel;
 
     /// <summary>Step 1: read the hands and compute the ray.</summary>
-    public void Aim(XrInput input, VrRig rig)
+    /// <param name="keepHand">The pointing hand holds something; the other trigger does not take over.</param>
+    public void Aim(XrInput input, VrRig rig, bool keepHand)
     {
         Clicked = false;
         for (int i = 0; i < 2; i++)
@@ -37,7 +38,7 @@ public sealed class Pointer
             if (down && !_trig[i])
             {
                 Clicked = true;
-                if (!_left && !_right) { if (Hand != i) _hadHit = false; Hand = i; }
+                if (!_left && !_right && !keepHand) { if (Hand != i) _hadHit = false; Hand = i; }
             }
             _trig[i] = down;
         }

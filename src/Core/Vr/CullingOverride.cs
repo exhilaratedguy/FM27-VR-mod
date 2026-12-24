@@ -9,6 +9,7 @@ namespace FM27VR.Vr;
 /// <summary>
 /// The game only draws the spectators and the detailed grass its own camera can see. While the player stands in the
 /// stadium, that camera briefly takes the player's view (both eyes plus a margin) during exactly those two selections.
+/// When the pitch-side monitor gets a new picture, the spectators are selected twice: for the monitor, then for the eyes.
 /// </summary>
 public static class CullingOverride
 {
@@ -21,24 +22,54 @@ public static class CullingOverride
     public static void Install()
     {
         _harmony = new Harmony("fm27vr.culling");
-        Patch(typeof(CrowdController), nameof(CrowdController.LateUpdate));
-        Patch(typeof(DetailedGrassController), nameof(DetailedGrassController.LateUpdate));
+        Patch(typeof(CrowdController), nameof(CrowdController.LateUpdate), nameof(BeforeCrowd));
+        Patch(typeof(DetailedGrassController), nameof(DetailedGrassController.LateUpdate), nameof(Before));
     }
 
-    private static void Patch(Type type, string method)
+    private static void Patch(Type type, string method, string before)
     {
         try
         {
             _harmony.Patch(AccessTools.Method(type, method),
-                prefix: new HarmonyMethod(typeof(CullingOverride), nameof(Before)),
+                prefix: new HarmonyMethod(typeof(CullingOverride), before),
                 finalizer: new HarmonyMethod(typeof(CullingOverride), nameof(After)));
         }
         catch (Exception ex) { Log.Error($"Hook {type.Name}.{method} failed; spectators or grass may be missing at the edges", ex); }
     }
 
-    public static void Remove() { Rig = null; _harmony?.UnpatchSelf(); _harmony = null; }
+    public static void Remove() { Rig = null; _crowd = null; _render = null; _forMonitor = false; _harmony?.UnpatchSelf(); _harmony = null; }
 
     private static Camera Cam() => Rig is { Active: true } ? Rig.MatchCamera : null;
+
+    private static CrowdController _crowd;
+    private static CrowdRenderIndirect _render;
+    private static bool _forMonitor;
+
+    public static void BeforeCrowd(CrowdController __instance)
+    {
+        _forMonitor = false;
+        if (Rig is { Active: true, Monitor.Due: true })
+        {
+            if (_crowd != __instance || _render == null || _render.Pointer != __instance.m_crowdRender?.Pointer)
+            {
+                _crowd = __instance;
+                _render = __instance.m_crowdRender?.TryCast<CrowdRenderIndirect>();
+            }
+            // The game's camera now selects for itself, which is also right for the monitor.
+            if (_render != null) { _s.Set = false; _forMonitor = true; return; }
+        }
+        Before();
+    }
+
+    /// <summary>The monitor is drawn, the eyes are next: selects the spectators again, now for the player.</summary>
+    public static void CrowdForEyes()
+    {
+        if (!_forMonitor) return;
+        _forMonitor = false;
+        Before();
+        try { _render.UpdateRenderBuffers(0f, true); }
+        finally { After(); }
+    }
 
     public static void Before()
     {

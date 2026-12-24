@@ -26,12 +26,17 @@ public sealed class Interface
 
     // buttons
     private readonly float[] _secondaryAt = { -1f, -1f };
-    private readonly bool[] _secondaryUsed = new bool[2], _stickClick = new bool[2];
+    private readonly bool[] _secondaryUsed = new bool[2], _stickClick = new bool[2], _primary = new bool[2];
     private bool _snapReady = true;
 
     // moving the screen
     private bool _grabbing;
     private Vector2 _grabRay, _grabPanel;
+
+    // the pitch-side monitor
+    private bool _onMonitor, _carrying;
+    private float _carryAt;
+    private Quaternion _carryTurn;
 
     public bool RecenterWanted;
     public string LastShown { get; private set; } = "";
@@ -76,6 +81,37 @@ public sealed class Interface
 
     private Panel BigScreen() => Place(Settings.ScreenDistance.Value, Settings.ScreenYaw.Value, Settings.ScreenPitch.Value, Settings.ScreenWidth.Value, _screen.Aspect);
     private Panel MatchPanel() => Place(Settings.PanelDistance.Value, Settings.PanelYaw.Value, Settings.PanelPitch.Value, Settings.PanelWidth.Value, _screen.Aspect);
+
+    /// <summary>50 degrees to each side; anything larger cannot be seen at once.</summary>
+    private static float Widest(ConfigEntry<float> distance) => Mathf.Max(0.8f, 2.4f * distance.Value);
+
+    /// <summary>
+    /// Recentring takes the game's screens along. They hang relative to the player, so one that was dragged out of view
+    /// once would come back in that same odd place forever.
+    /// </summary>
+    /// <param name="asked">
+    /// True: the player recentred, both screens go straight ahead at their usual height. False: the headset was put on;
+    /// a place the player chose stays as long as it is in view.
+    /// </param>
+    public void Straighten(bool asked)
+    {
+        _grabbing = false;
+        Straighten(asked, Settings.ScreenYaw, Settings.ScreenPitch, Settings.ScreenWidth, Settings.ScreenDistance);
+        Straighten(asked, Settings.PanelYaw, Settings.PanelPitch, Settings.PanelWidth, Settings.PanelDistance);
+        if (asked) Say("Recentred", 1.5f);
+    }
+
+    private static void Straighten(bool asked, ConfigEntry<float> yaw, ConfigEntry<float> pitch, ConfigEntry<float> width, ConfigEntry<float> distance)
+    {
+        if (asked || Mathf.Abs(yaw.Value) > 35f || pitch.Value is < -60f or > 35f)
+        {
+            Settings.Set(yaw, (float)yaw.DefaultValue);
+            Settings.Set(pitch, (float)pitch.DefaultValue);
+        }
+        float widest = Widest(distance);
+        if (width.Value > widest) Settings.Set(width, Mathf.Min((float)width.DefaultValue, widest));
+    }
+
     private static Panel HelpCard() => Place(1.35f, 0f, 0f, Cards.HelpW, Cards.HelpH / Cards.HelpW);
     private static Panel KeyboardCard() => Place(1.0f, 0f, -36f, Keyboard.W, Keyboard.H / Keyboard.W);
 
@@ -115,7 +151,7 @@ public sealed class Interface
         _panel = _big ? BigScreen() : MatchPanel();
         if (input == null) return;
 
-        _pointer.Aim(input, _rig);
+        _pointer.Aim(input, _rig, keepHand: _grabbing || _carrying);
         for (int i = 0; i < 2; i++) Buttons(input, i);
         Grab(input);
 
@@ -142,7 +178,8 @@ public sealed class Interface
                 if (_pointer.Clicked) { CloseHelp(); input.Pulse(_pointer.Hand, 0.02f, 0.4f); }
             }
         }
-        if (free) _pointer.Drive(input, _panel, ScreenVisible && !_grabbing);
+        if (free) _pointer.Drive(input, _panel, ScreenVisible && !_grabbing && !_carrying);
+        Carry(input, free);
         Move(input);
     }
 
@@ -165,7 +202,6 @@ public sealed class Interface
             {
                 _secondaryUsed[i] = true;
                 RecenterWanted = true;
-                Say("Recentred", 1.5f);
                 input.Pulse(i, 0.06f, 0.6f);
             }
         }
@@ -179,6 +215,9 @@ public sealed class Interface
             }
             _secondaryAt[i] = -1f;
         }
+
+        if (h.Primary && !_primary[i] && _world && !(_pointer.OnScreen && _pointer.Hand == i)) { ToggleMonitor(); input.Pulse(i, 0.02f, 0.3f); }
+        _primary[i] = h.Primary;
 
         if (h.StickClick && !_stickClick[i])
         {
@@ -197,10 +236,11 @@ public sealed class Interface
         bool grip = _pointer.HandValid && h.Grip > (_grabbing ? 0.4f : 0.7f);
         Vector3 d = _pointer.Direction;
         var ray = new Vector2(Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg, Mathf.Asin(Mathf.Clamp(d.y, -1f, 1f)) * Mathf.Rad2Deg);
-        ConfigEntry<float> yaw = _big ? Settings.ScreenYaw : Settings.PanelYaw, pitch = _big ? Settings.ScreenPitch : Settings.PanelPitch, width = _big ? Settings.ScreenWidth : Settings.PanelWidth;
+        ConfigEntry<float> yaw = _big ? Settings.ScreenYaw : Settings.PanelYaw, pitch = _big ? Settings.ScreenPitch : Settings.PanelPitch;
+        ConfigEntry<float> width = _big ? Settings.ScreenWidth : Settings.PanelWidth, distance = _big ? Settings.ScreenDistance : Settings.PanelDistance;
         if (grip && !_grabbing)
         {
-            if (!ScreenVisible || !_panel.Hit(_pointer.Origin, d, out _, out _)) return;
+            if (_carrying || !ScreenVisible || !_panel.Hit(_pointer.Origin, d, out _, out _)) return;
             _grabbing = true;
             _pointer.Release();
             _grabRay = ray;
@@ -211,20 +251,67 @@ public sealed class Interface
         Settings.Set(yaw, Mathf.Round(Mathf.DeltaAngle(0f, _grabPanel.x + Mathf.DeltaAngle(_grabRay.x, ray.x)) * 10f) / 10f);
         Settings.Set(pitch, Mathf.Round(Mathf.Clamp(_grabPanel.y + ray.y - _grabRay.y, -70f, 60f) * 10f) / 10f);
         if (Mathf.Abs(h.StickY) > 0.3f)
-            Settings.Set(width, Mathf.Clamp(width.Value * (1f + h.StickY * 0.9f * Mathf.Min(Time.unscaledDeltaTime, 0.05f)), 0.6f, 6f));
+            Settings.Set(width, Mathf.Clamp(width.Value * (1f + h.StickY * 0.9f * Mathf.Min(Time.unscaledDeltaTime, 0.05f)), 0.6f, Widest(distance)));
         _panel = _big ? BigScreen() : MatchPanel();
     }
 
+    public void ToggleMonitor()
+    {
+        bool show = !Settings.MonitorVisible.Value;
+        Settings.Set(Settings.MonitorVisible, show);
+        if (!show) Say("Monitor hidden. A or X brings it back.", 2.5f);
+    }
+
+    /// <summary>
+    /// Grip on the pitch-side monitor: it follows the pointer and keeps facing the player. The stick pushes it away, pulls
+    /// it closer (up / down) and makes it smaller or larger (left / right). The other hand's stick still walks or turns.
+    /// </summary>
+    private void Carry(XrInput input, bool free)
+    {
+        _onMonitor = false;
+        var m = _rig.Monitor;
+        ref HandState h = ref input.Hands[_pointer.Hand];
+        bool can = _world && m.Shown && _pointer.HandValid;
+        if (_carrying && (!can || h.Grip < 0.4f)) { _carrying = false; m.Remember(); }
+        if (!can) return;
+        Vector3 o = _pointer.Origin, d = _pointer.Direction;
+        if (!_carrying)
+        {
+            var p = m.InRoom(_rig);
+            if (!free || _grabbing || _pointer.OnScreen || !p.Hit(o, d, out _, out float at)) return;
+            _onMonitor = true;
+            _pointer.RestOn(at);
+            if (h.Grip < 0.7f) return;
+            _carrying = true;
+            _carryAt = (p.Pos - o).magnitude;
+            _carryTurn = Quaternion.FromToRotation(d, p.Pos - o);
+            input.Pulse(_pointer.Hand, 0.03f, 0.5f);
+        }
+        float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+        if (Mathf.Abs(h.StickY) > Mathf.Abs(h.StickX)) _carryAt = Mathf.Clamp(_carryAt * (1f + Dead(h.StickY) * 1.6f * dt), 0.35f, 12f);
+        else if (Dead(h.StickX) != 0f) Settings.Set(Settings.MonitorWidth, Mathf.Clamp(Settings.MonitorWidth.Value * (1f + Dead(h.StickX) * 0.9f * dt), 0.25f, 2.5f));
+        m.Face(_rig.RoomToWorld(o + _carryTurn * d * _carryAt), _rig.HeadWorld);
+        _pointer.RestOn(_carryAt);
+    }
+
+    /// <summary>
+    /// Left stick walks, right stick turns. While one hand holds the screen or the monitor, its stick is busy with that and
+    /// the other hand's keeps working; if that is the right one, it also walks forwards and back.
+    /// </summary>
     private void Move(XrInput input)
     {
-        if (!_world || _grabbing) return;
+        if (!_world) return;
         ref HandState l = ref input.Hands[0];
         ref HandState r = ref input.Hands[1];
-        if (!(_pointer.OnScreen && _pointer.Hand == 0))
+        int busy = _grabbing || _carrying ? _pointer.Hand : -1;
+        if (busy != 0 && !(_pointer.OnScreen && _pointer.Hand == 0))
         {
             float x = Dead(l.StickX), y = Dead(l.StickY);
             if (x != 0f || y != 0f) _rig.Walk(x, y);
         }
+        if (busy == 1) { _snapReady = false; return; }      // letting go with the stick pushed must not turn the player
+        bool sideways = Mathf.Abs(r.StickX) > Mathf.Abs(r.StickY);
+        if (busy == 0 && !sideways && Dead(r.StickY) != 0f) _rig.Walk(0f, Dead(r.StickY));
         if (Settings.SnapTurn.Value)
         {
             if (Mathf.Abs(r.StickX) < 0.4f) _snapReady = true;
@@ -234,7 +321,7 @@ public sealed class Interface
                 _rig.Turn(Mathf.Sign(r.StickX) * Settings.TurnStep.Value);
             }
         }
-        else if (Mathf.Abs(r.StickX) > Mathf.Abs(r.StickY)) _rig.Turn(Dead(r.StickX) * Settings.TurnStep.Value * 3f * Mathf.Min(Time.unscaledDeltaTime, 0.05f));
+        else if (sideways) _rig.Turn(Dead(r.StickX) * Settings.TurnStep.Value * 3f * Mathf.Min(Time.unscaledDeltaTime, 0.05f));
     }
 
     private static float Dead(float v) => Mathf.Abs(v) < 0.18f ? 0f : Mathf.Sign(v) * (Mathf.Abs(v) - 0.18f) / 0.82f;
@@ -267,7 +354,7 @@ public sealed class Interface
         if (_cards.ToastVisible) { var t = Place(1.2f, 0f, -14f, Cards.ToastW, Cards.ToastH / Cards.ToastW); _cards.SubmitToast(ref f, _rig.Room(t.Pos, t.Rot)); LastShown += "message "; }
 
         bool onOwn = false;
-        if (_pointer.HandValid && (visible || _helpOpen || _keyboard.Visible))
+        if (_pointer.HandValid && (visible || _helpOpen || _keyboard.Visible || _onMonitor || _carrying))
         {
             Vector3 a = _pointer.Origin + _pointer.Direction * 0.06f, b = _pointer.Origin + _pointer.Direction * Mathf.Max(0.1f, _pointer.Length);
             Beam(ref f, a, b, head);

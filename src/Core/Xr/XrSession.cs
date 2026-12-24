@@ -350,21 +350,39 @@ public sealed unsafe class XrSession : IDisposable
         return true;
     }
 
-    /// <summary>Main thread: store a freshly waited record, then queue xrBeginFrame for it.</summary>
-    public void StoreAndBegin(int slot, in FrameRecord rec)
+    private int _toBegin = -1;
+
+    /// <summary>Main thread: store a freshly waited record. <see cref="IssueBegin"/> then queues xrBeginFrame for it.</summary>
+    public void Store(int slot, in FrameRecord rec)
     {
         var quads = _frames[slot].Quads;
         _frames[slot] = rec;
         _frames[slot].Quads = quads;
         _frames[slot].QuadCount = 0;
         _frames[slot].Begun = false;
+        _toBegin = slot;
+    }
+
+    /// <summary>
+    /// Main thread: queues xrBeginFrame, once per stored frame. The render thread waits there until the headset is ready for
+    /// the next picture, so whatever is drawn before it uses time that would otherwise be lost.
+    /// </summary>
+    public void IssueBegin()
+    {
+        if (_toBegin < 0) return;
+        int slot = _toBegin;
+        _toBegin = -1;
         RenderThread.Issue(RenderThread.Op.BeginFrame, slot);
     }
 
     /// <summary>Main thread: edit layer fields of a slot before <see cref="IssueEnd"/>. Never replace the whole record after begin.</summary>
     public ref FrameRecord Frame(int slot) => ref _frames[slot];
 
-    public void IssueEnd(int slot) => RenderThread.Issue(RenderThread.Op.EndFrame, slot);
+    public void IssueEnd(int slot)
+    {
+        IssueBegin();
+        RenderThread.Issue(RenderThread.Op.EndFrame, slot);
+    }
 
     // ------------------------------------------------------------------ frame (render thread)
 

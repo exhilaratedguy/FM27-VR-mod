@@ -27,6 +27,7 @@ public sealed class VrRig
     public readonly RenderTexture[] Targets = new RenderTexture[2];
     private readonly GameObject _root;
     private readonly MatchWatch _match;
+    public readonly PitchMonitor Monitor;
     private readonly int[] _eyeIds = new int[2];
     private int _w, _h;
     private float _nextSync;
@@ -34,6 +35,8 @@ public sealed class VrRig
     private int _samples = 1;
 
     public bool Active { get; private set; }
+    /// <summary>Called when the monitor's picture is done and at the latest right before an eye is drawn.</summary>
+    public Action EyesNext;
     public Camera MatchCamera => _match.MainCamera;
 
     // Recentre origin: head pose in OpenXR LOCAL space (Unity handedness), yaw only.
@@ -68,6 +71,7 @@ public sealed class VrRig
             Eyes[i] = cam;
             _eyeIds[i] = cam.GetInstanceID();
         }
+        Monitor = new PitchMonitor(_root.transform, match);
         Resize(w, h);
         PipelineHooks.BeginCamera += OnBeginCamera;
         PipelineHooks.EndCamera += OnEndCamera;
@@ -79,10 +83,16 @@ public sealed class VrRig
 
     private const int LookLayer = 31;
     private VolumeProfile _look;
+    private ChannelMixer _mixer;
+    private LiftGammaGain _tone;
+    private readonly List<VolumeComponent> _lens = new();
 
     /// <summary>
     /// The game's cameras blur, darken the corners and add film effects for the flat picture. Eyes do that themselves,
-    /// so a volume that only the headset's cameras see switches these effects off.
+    /// so a volume that only the headset's cameras see switches these effects off. The same volume corrects the colours:
+    /// the game's look is made for cameras high above the pitch. From the touchline the grass, seen at a flat angle, is
+    /// brighter and paler. The two effects used for that are not used by the game, so its own changes with the weather
+    /// and the time of day stay.
     /// </summary>
     private void CreateNaturalLook()
     {
@@ -102,6 +112,11 @@ public sealed class VrRig
         Zero(_look.Add(Il2CppType.Of<LensDistortion>(), false).Cast<LensDistortion>().intensity);
         Zero(_look.Add(Il2CppType.Of<PaniniProjection>(), false).Cast<PaniniProjection>().distance);
         Zero(_look.Add(Il2CppType.Of<FilmGrain>(), false).Cast<FilmGrain>().intensity);
+        foreach (var c in _look.components) _lens.Add(c);
+        _mixer = _look.Add(Il2CppType.Of<ChannelMixer>(), true).Cast<ChannelMixer>();
+        _tone = _look.Add(Il2CppType.Of<LiftGammaGain>(), false).Cast<LiftGammaGain>();
+        _tone.gamma.overrideState = _tone.gain.overrideState = true;
+        TuneLook();
         var v = go.AddComponent<Volume>();
         v.isGlobal = true;
         v.priority = 100000f;
@@ -109,6 +124,21 @@ public sealed class VrRig
 
         static void Zero(VolumeParameter<float> p) { p.overrideState = true; p.value = 0f; }
         static void No(VolumeParameter<bool> p) { p.overrideState = true; p.value = false; }
+    }
+
+    private void TuneLook()
+    {
+        if (_tone == null) return;
+        foreach (var c in _lens) c.active = !Settings.LensEffects.Value;
+        // Saturation: every channel moves away from the brightness of the colour. Grey stays grey.
+        float s = Settings.Saturation.Value, r = 0.2126f * (1f - s) * 100f, g = 0.7152f * (1f - s) * 100f, b = 0.0722f * (1f - s) * 100f, own = s * 100f;
+        _mixer.redOutRedIn.value = r + own; _mixer.redOutGreenIn.value = g; _mixer.redOutBlueIn.value = b;
+        _mixer.greenOutRedIn.value = r; _mixer.greenOutGreenIn.value = g + own; _mixer.greenOutBlueIn.value = b;
+        _mixer.blueOutRedIn.value = r; _mixer.blueOutGreenIn.value = g; _mixer.blueOutBlueIn.value = b + own;
+        // Contrast around middle grey: out = (gain * in) ^ contrast.
+        float contrast = Settings.Contrast.Value;
+        _tone.gamma.value = new Vector4(1f, 1f, 1f, 1f / contrast - 1f);
+        _tone.gain.value = new Vector4(1f, 1f, 1f, Settings.Exposure.Value * Mathf.Pow(0.18f, 1f / contrast - 1f) - 1f);
     }
 
     /// <summary>New eye resolution. The caller must have fenced the render thread.</summary>
@@ -145,16 +175,20 @@ public sealed class VrRig
             _syncedFor = _match.MainCamera.GetInstanceID();
             _nextSync = Time.unscaledTime + 1f;
         }
-        if (on == Active) return;
-        Active = on;
-        Eyes[0].enabled = Eyes[1].enabled = on;
-        Log.Info($"Stadium view {(on ? "ON" : "off")}");
+        if (on != Active)
+        {
+            Active = on;
+            Eyes[0].enabled = Eyes[1].enabled = on;
+            Log.Info($"Stadium view {(on ? "ON" : "off")}");
+        }
+        Monitor.Prepare(on, !flat, HeadWorld, HeadWorldRot, _fovUp, _fovSide);
     }
 
     /// <summary>Copies the match camera's look (layers, sky, post-processing) onto both eyes.</summary>
     private void SyncFrom(Camera main)
     {
         var src = main.GetComponent<UniversalAdditionalCameraData>();
+        TuneLook();
         int aa = Settings.AntiAliasing.Value;
         if (Quality.Level >= 2 && aa is 1 or 3) aa = 2;
         for (int i = 0; i < 2; i++)
@@ -171,9 +205,8 @@ public sealed class VrRig
             e.allowMSAA = _samples > 1;
             e.rect = new Rect(0, 0, 1, 1);
             e.clearFlags = CameraClearFlags.Skybox;
-            // The game moves roofs that are in its camera's way to layer 27, which that camera does not draw.
-            if (Settings.ShowAllStands.Value) e.cullingMask |= 1 << 27;
-            e.cullingMask &= ~(1 << 5);
+            // Not the interface; but the surroundings on the layer that the match camera leaves out: roofs, benches, the monitor.
+            e.cullingMask = e.cullingMask & ~(1 << 5) | 1 << PitchMonitor.Layer;
             e.useOcclusionCulling = false;  // baked for the flat game's camera positions
             var d = _eyeData[i];
             d.renderType = CameraRenderType.Base;
@@ -192,11 +225,12 @@ public sealed class VrRig
             if (src == null) continue;
             d.requiresDepthTexture = src.requiresDepthTexture;
             d.requiresColorTexture = src.requiresColorTexture;
-            d.volumeLayerMask = src.volumeLayerMask | (Settings.LensEffects.Value ? 0 : 1 << LookLayer);
+            d.volumeLayerMask = src.volumeLayerMask | 1 << LookLayer;
             d.volumeTrigger = src.volumeTrigger != null ? src.volumeTrigger : null;
             d.stopNaN = src.stopNaN;
             d.dithering = src.dithering;
         }
+        Monitor.SyncFrom(main, src);
     }
 
     // ------------------------------------------------------------------ standing, walking, turning
@@ -220,6 +254,7 @@ public sealed class VrRig
         _yaw = _match.PitchYaw;
         _placed = true;
         _spotVersion = _match.SpotVersion;
+        Monitor.Place(_stand, _originEyeHeight);
     }
 
     /// <summary>Walks in the direction the player looks; stays inside the technical area.</summary>
@@ -327,6 +362,7 @@ public sealed class VrRig
         bool here = false;
         for (int i = 0; i < cams.Count && !here; i++) here = cams[i] != null && cams[i].GetInstanceID() == id;
         if (!here) return;
+        if (Monitor.Due) Monitor.Follow(c);
         var ad = c.GetComponent<UniversalAdditionalCameraData>();
         _saved = new Saved
         {
@@ -383,15 +419,16 @@ public sealed class VrRig
 
     private void OnBeginCamera(Camera cam)
     {
-        bool eye = IsEye(cam);
-        if (!eye && (_stripped == null || cam.GetInstanceID() != _stripped.GetInstanceID())) return;
+        bool eye = IsEye(cam), monitor = !eye && Monitor.Is(cam);
+        if (eye) { EyesNext?.Invoke(); CullingOverride.CrowdForEyes(); }
+        if (!eye && !monitor && (_stripped == null || cam.GetInstanceID() != _stripped.GetInstanceID())) return;
         RestoreEffects();
         if (_features == null || _features.Count == 0 || _features[0] == null)
         {
             _features = PipelineHooks.Features();
             Log.Detail("Render effects: " + string.Join("; ", _features.ConvertAll(f => f.name + (f.isActive ? "" : " (off)"))));
         }
-        if (!eye && MainCameraStripped)
+        if (!eye && !monitor && MainCameraStripped)
         {
             // This camera draws nothing, so none of the effects are needed.
             foreach (var f in _features) if (f != null && f.isActive) { f.SetActive(false); _suspended.Add(f); }
@@ -404,7 +441,7 @@ public sealed class VrRig
             _disabled = raw.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         }
         foreach (var f in _features)
-            if (f != null && f.isActive && Array.Exists(_disabled, n => n.Equals(f.name, StringComparison.OrdinalIgnoreCase))) { f.SetActive(false); _suspended.Add(f); }
+            if (f != null && f.isActive && (Listed(_disabled, f) || monitor && Listed(PitchMonitor.NotNeeded, f))) { f.SetActive(false); _suspended.Add(f); }
 
         if (!eye) return;
         // Objects look smaller through the eyes' wide field of view and would drop to low detail too early.
@@ -413,7 +450,15 @@ public sealed class VrRig
         QualitySettings.lodBias = _savedLod * factor;
     }
 
-    private void OnEndCamera(Camera cam) => RestoreEffects();
+    private static bool Listed(string[] names, ScriptableRendererFeature f) => Array.Exists(names, n => n.Equals(f.name, StringComparison.OrdinalIgnoreCase));
+
+    private void OnEndCamera(Camera cam)
+    {
+        RestoreEffects();
+        if (!Monitor.Is(cam)) return;
+        Monitor.Drawn();
+        EyesNext?.Invoke();
+    }
 
     private void RestoreEffects()
     {
@@ -421,6 +466,13 @@ public sealed class VrRig
         _suspended.Clear();
         if (_savedLod >= 0f) { QualitySettings.lodBias = _savedLod; _savedLod = -1f; }
     }
+
+    // ------------------------------------------------------------------ between the player's room and the stadium
+
+    private Vector3 RoomOrigin => _stand + new Vector3(0f, _originEyeHeight * Settings.WorldScale.Value, 0f);
+    public Vector3 RoomToWorld(Vector3 p) => RoomOrigin + Quaternion.Euler(0f, _yaw, 0f) * (p * Settings.WorldScale.Value);
+    public Vector3 WorldToRoom(Vector3 p) => Quaternion.Euler(0f, -_yaw, 0f) * (p - RoomOrigin) / Settings.WorldScale.Value;
+    public Quaternion WorldToRoom(Quaternion q) => Quaternion.Euler(0f, -_yaw, 0f) * q;
 
     // ------------------------------------------------------------------ flat panels
 
@@ -452,6 +504,7 @@ public sealed class VrRig
             if (Eyes[i] != null) Eyes[i].targetTexture = null;
             if (Targets[i] != null) { Targets[i].Release(); Object.Destroy(Targets[i]); }
         }
+        Monitor.Destroy();
         if (_root != null) Object.Destroy(_root);
         if (_look != null) Object.Destroy(_look);
     }

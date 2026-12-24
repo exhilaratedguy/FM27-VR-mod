@@ -28,7 +28,7 @@ body:
     attributes:
       label: Mod version and game version
       description: Both are on the second line of the log.
-      placeholder: Mod 1.0.0, game 27.2.1
+      placeholder: Mod 1.1.0, game 27.2.1
   - type: textarea
     id: log
     attributes:

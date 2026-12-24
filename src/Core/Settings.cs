@@ -7,9 +7,12 @@ public static class Settings
 {
     public static ConfigEntry<bool> Enabled, FixedStartHeight, ShowManager, MirrorToDesktop, PanelInMatch, SnapTurn, ShowHelp, OnlyWithSteamVr;
     public static ConfigEntry<bool> EyeShadows, FloodlightShadows, LensEffects, AutoQuality, PostProcessing, ShowAllStands, LightCrowd, VerboseLog;
+    public static ConfigEntry<bool> MonitorVisible, MonitorPlaced, MonitorShadows;
+    public static ConfigEntry<float> MonitorWidth, MonitorRight, MonitorAhead, MonitorHeight, MonitorTurn, MonitorTilt, MonitorRate;
+    public static ConfigEntry<int> MonitorPictureHeight;
     public static ConfigEntry<float> EyeHeight, Along, Back, WorldScale;
     public static ConfigEntry<float> ScreenDistance, ScreenWidth, ScreenPitch, ScreenYaw, PanelDistance, PanelWidth, PanelPitch, PanelYaw;
-    public static ConfigEntry<float> RenderScale, RefreshRate, LodBias, WalkSpeed, TurnStep, PointerTilt;
+    public static ConfigEntry<float> RenderScale, RefreshRate, LodBias, Exposure, Contrast, Saturation, WalkSpeed, TurnStep, PointerTilt;
     public static ConfigEntry<int> MaxEyePixels, AntiAliasing;
     public static ConfigEntry<string> DisabledEffects;
 
@@ -74,6 +77,18 @@ public static class Settings
         PanelPitch = c.Bind("Match panel", "Tilt", -31f, "Degrees above (+) or below (-) eye level.");
         PanelYaw = c.Bind("Match panel", "Turn", 0f, "Degrees to the right (+) or left (-).");
 
+        MonitorVisible = c.Bind("Pitch-side monitor", "Visible", true, "A monitor in your technical area that shows the game's match camera. A / X toggles it when you do not point at the game's screen.");
+        MonitorWidth = c.Bind("Pitch-side monitor", "Width", 0.62f, new ConfigDescription("Width of the picture in metres.", new AcceptableValueRange<float>(0.25f, 2.5f)));
+        MonitorPlaced = c.Bind("Pitch-side monitor", "UseSavedPlace", false, "false = the monitor stands next to you. true = it stands at the place below (saved when you move it).");
+        MonitorRight = c.Bind("Pitch-side monitor", "Right", 0f, "Metres to the right of the manager's usual spot, facing the pitch.");
+        MonitorAhead = c.Bind("Pitch-side monitor", "Ahead", 0f, "Metres from the manager's usual spot towards the pitch.");
+        MonitorHeight = c.Bind("Pitch-side monitor", "Height", 1.22f, "Height of the middle of the monitor above the grass in metres.");
+        MonitorTurn = c.Bind("Pitch-side monitor", "Turn", 0f, "Degrees to the right (+) or left (-), compared to facing the pitch.");
+        MonitorTilt = c.Bind("Pitch-side monitor", "Tilt", 0f, "Degrees the monitor leans back (+) or forward (-).");
+        MonitorRate = c.Bind("Pitch-side monitor", "PicturesPerSecond", 45f, new ConfigDescription("How often the monitor's picture is refreshed while you can see it. Lower = less work for the PC.", new AcceptableValueRange<float>(1f, 120f)));
+        MonitorPictureHeight = c.Bind("Pitch-side monitor", "PictureHeight", 540, new ConfigDescription("Sharpness of the monitor's picture in lines.", new AcceptableValueRange<int>(180, 1440)));
+        MonitorShadows = c.Bind("Pitch-side monitor", "Shadows", false, "Player and stadium shadows in the monitor's picture. They cost a lot of the processor's time and can make the headset's picture stutter.");
+
         SnapTurn = c.Bind("Controls", "SnapTurn", true, "Right stick left/right turns you in steps. false = smooth turning.");
         TurnStep = c.Bind("Controls", "TurnStep", 30f, "Degrees per snap turn (or per second x3 when smooth).");
         WalkSpeed = c.Bind("Controls", "WalkSpeed", 1.4f, "Metres per second when walking in the technical area with the left stick.");
@@ -89,6 +104,9 @@ public static class Settings
         FloodlightShadows = c.Bind("Performance", "FloodlightShadows", false, "Extra soft shadows from the floodlights. Hardly visible from the touchline, but costs about a tenth of the frame time.");
         PostProcessing = c.Bind("Performance", "PostProcessing", true, "Colour grading and bloom in the headset.");
         LensEffects = c.Bind("Performance", "LensEffects", false, "The flat camera's depth of field, blur, dark corners and film grain in the headset.");
+        Exposure = c.Bind("Picture", "Brightness", 0.85f, new ConfigDescription("Brightness of the stadium in the headset. 1 = as the game sets it for its camera high above the pitch; from the touchline that is too bright.", new AcceptableValueRange<float>(0.3f, 2f)));
+        Contrast = c.Bind("Picture", "Contrast", 1.08f, new ConfigDescription("1 = as the game.", new AcceptableValueRange<float>(0.7f, 1.5f)));
+        Saturation = c.Bind("Picture", "Saturation", 1.06f, new ConfigDescription("Strength of the colours. 1 = as the game, 0 = black and white.", new AcceptableValueRange<float>(0f, 1.8f)));
         LodBias = c.Bind("Performance", "DetailDistance", 0f, "0 = automatic. Higher keeps detailed models further away.");
         DisabledEffects = c.Bind("Performance", "DisabledEffects", "RadiantRenderFeature;RadiantShadowMapRenderFeature;ShinySSRR", "Semicolon separated names of render effects to switch off in the headset (names are listed in fm27vr.log). The defaults are bounce light and screen reflections: hardly visible from the touchline, but expensive.");
         LightCrowd = c.Bind("Performance", "LightCrowd", true, "Draw the crowd in one pass instead of two. Looks the same with the default DisabledEffects.");

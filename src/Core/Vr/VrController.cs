@@ -43,11 +43,11 @@ public sealed class VrController
     private double _cpuMs;
 
     private int _slot = -1, _slotFrame = -1;
-    private bool _wantRecenter = true;
+    private bool _wantRecenter = true, _askedRecenter;      // asked: by the player, not because the headset was put on
     private (int w, int h) _eye;
     private int _aa = -1;
     private float _nextViewPoll, _statsAt;
-    private long _lastWaits;
+    private long _lastWaits, _lastPictures;
     private double _lastWaitMs;
     private int _savedVSync = -1, _savedFps;
     private bool _savedRunInBackground, _wasActive;
@@ -157,7 +157,7 @@ public sealed class VrController
                 Log.Warn("The headset runs on a different graphics card than the game");
             _eye = EyeSize(boot.Views);
             _xr = XrSession.Create(boot, GfxDevice.Device, _eye);
-            _rig = new VrRig(_eye.w, _eye.h, _match);
+            _rig = new VrRig(_eye.w, _eye.h, _match) { EyesNext = _xr.IssueBegin };
             _comp = new Compositor(_eye.w, _eye.h, _xr.ColorFormat);
             _ui = new Interface(_xr, _rig);
             _wantRecenter = true;
@@ -263,7 +263,8 @@ public sealed class VrController
             Retry(12f);
             return;
         }
-        if (_xr.RecenterRequested || _ui.RecenterWanted) { _xr.RecenterRequested = _ui.RecenterWanted = false; _wantRecenter = true; }
+        if (_xr.RecenterRequested) { _xr.RecenterRequested = false; _wantRecenter = true; }
+        if (_ui.RecenterWanted) { _ui.RecenterWanted = false; _wantRecenter = _askedRecenter = true; }
         Hotkeys();
         Pace(_xr.Running);
         KeepMonitorOn();
@@ -276,15 +277,16 @@ public sealed class VrController
         Stats();
     }
 
-    private readonly bool[] _keys = new bool[3];
+    private readonly bool[] _keys = new bool[4];
 
-    /// <summary>For playing with mouse and keyboard: Ctrl+F9 recentre, Ctrl+F10 panel, Ctrl+F11 controls card.</summary>
+    /// <summary>For playing with mouse and keyboard: Ctrl+F9 recentre, Ctrl+F10 panel, Ctrl+F11 controls card, Ctrl+F12 monitor.</summary>
     private void Hotkeys()
     {
         bool ctrl = Win32.GetAsyncKeyState(0x11) < 0 && Win32.GameHasFocus;
-        if (Pressed(0, ctrl && Win32.GetAsyncKeyState(0x78) < 0)) _wantRecenter = true;
+        if (Pressed(0, ctrl && Win32.GetAsyncKeyState(0x78) < 0)) _wantRecenter = _askedRecenter = true;
         if (Pressed(1, ctrl && Win32.GetAsyncKeyState(0x79) < 0)) _ui.PanelWanted = !_ui.PanelWanted;
         if (Pressed(2, ctrl && Win32.GetAsyncKeyState(0x7A) < 0)) { if (_ui.HelpOpen) _ui.CloseHelp(); else _ui.HelpOpen = true; }
+        if (Pressed(3, ctrl && Win32.GetAsyncKeyState(0x7B) < 0)) _ui.ToggleMonitor();
     }
 
     private bool Pressed(int i, bool down) { bool p = down && !_keys[i]; _keys[i] = down; return p; }
@@ -328,12 +330,14 @@ public sealed class VrController
         if (rec.PosesValid && _wantRecenter && _xr.LocateHead(rec.DisplayTime, out var head))
         {
             _rig.Recenter(head, null);
-            _wantRecenter = false;
+            _ui.Straighten(_askedRecenter);
+            _wantRecenter = _askedRecenter = false;
         }
         rec.UnityFrame = Time.frameCount;
         rec.SubmitProjection = world && rec.PosesValid && rec.ShouldRender && _rig.HasOrigin;
         if (world && rec.PosesValid) _rig.ApplyViews(ref rec.View0, ref rec.View1);
-        _xr.StoreAndBegin(_slot, rec);
+        _xr.Store(_slot, rec);
+        if (!world || !_rig.Monitor.Due) _xr.IssueBegin();      // otherwise as soon as the monitor's picture is drawn
         try
         {
             _xr.Input?.Update(rec.DisplayTime);
@@ -408,10 +412,12 @@ public sealed class VrController
         var gpu = _gpu.Take();
         double fps = n / (every + now - _statsAt);
         bool live = _rig.Active && !_match.FlatPage;     // the 2D pitch costs extra, but nothing moves around the player then
-        if (live && _wasActive) Quality.Judge(gpu.avg, fps, _xr.LastPredictedPeriod / 1e6);
+        double reached = Quality.Reached(fps, _xr.LastPredictedPeriod / 1e6);
+        if (live && _wasActive && !_rig.Monitor.Ease(reached)) Quality.Judge(gpu.avg, fps);     // the monitor gives way first
         _wasActive = live;
         double cpu = _cpuMs / Math.Max(1, n); _cpuMs = 0;
-        StatsLine = $"{fps:F1} fps, gpu {gpu.avg:F1} (max {gpu.max:F1}) ms, cpu {cpu:F1} ms, headset period {_xr.LastPredictedPeriod / 1e6:F1} ms, spare {wait:F1} ms, {_xr.State}, stadium={_rig.Active} shown=[{_ui.LastShown}] cover={_ui.CoverFraction:F2} failed={_xr.EndFailures} discarded={_xr.Discarded}";
+        StatsLine = $"{fps:F1} fps, gpu {gpu.avg:F1} (max {gpu.max:F1}) ms, cpu {cpu:F1} ms, headset period {_xr.LastPredictedPeriod / 1e6:F1} ms, spare {wait:F1} ms, {_xr.State}, stadium={_rig.Active} shown=[{_ui.LastShown}] cover={_ui.CoverFraction:F2} failed={_xr.EndFailures} discarded={_xr.Discarded} monitor={(_rig.Monitor.Pictures - _lastPictures) / (every + now - _statsAt):F0}/s";
+        _lastPictures = _rig.Monitor.Pictures;
         _statsAt = now + every;
         _lastWaits = _xr.Waits; _lastWaitMs = _xr.WaitMsTotal;
         StatsLine += "\n  " + Phases.Take();
@@ -461,7 +467,7 @@ public sealed class VrController
         switch (cmd)
         {
             case "geo": return _ui.Geometry();
-            case "recenter": _wantRecenter = true; return "ok";
+            case "recenter": _wantRecenter = true; _askedRecenter = arg != "auto"; return "ok";
             case "panel": _ui.PanelWanted = arg != "off"; return "ok";
             case "help": _ui.HelpOpen = arg != "off"; return "ok";
             case "keyboard": _ui.KeyboardOpen = arg != "off"; return "ok";

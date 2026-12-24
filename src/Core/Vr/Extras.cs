@@ -74,13 +74,13 @@ public sealed class Keyboard
 /// <summary>The controls card and short messages.</summary>
 public sealed class Cards
 {
-    public const float HelpW = 0.95f, HelpH = HelpW * 860f / 900f, ToastW = 0.9f, ToastH = ToastW * 100f / 900f;
+    public const float HelpW = 0.95f, HelpH = HelpW * 932f / 900f, ToastW = 0.9f, ToastH = ToastW * 100f / 900f;
     private readonly Picture _help, _toast, _beam, _dot, _floor;
     private float _toastUntil;
 
     public Cards(XrSession xr)
     {
-        _help = new Picture(xr, "help", 900, 860);
+        _help = new Picture(xr, "help", 900, 932);
         _toast = new Picture(xr, "toast", 900, 100);
         _beam = new Picture(xr, "beam", 256, 8);
         _dot = new Picture(xr, "dot", 64, 64);
@@ -127,7 +127,7 @@ public sealed class Cards
 
     private static void PaintHelp(Canvas2D c)
     {
-        c.Box(0, 0, 900, 860, 28, 0x10141C, 0.95f);
+        c.Box(0, 0, 900, 932, 28, 0x10141C, 0.95f);
         c.Box(0, 0, 900, 92, 28, 0x7C2BE8);
         c.Text("FM27 VR controls", 36, 0, 700, 92, 42, 0xFFFFFF, 0, true);
         c.Text("click to close", 600, 0, 264, 92, 24, 0xE8DAFF, 2);
@@ -139,6 +139,7 @@ public sealed class Cards
             ("Hold grip", "move the screen; stick resizes it"),
             ("B / Y", "in a match: show or hide the panel"),
             ("Hold B / Y", "recentre: face forward first"),
+            ("A / X elsewhere", "in a match: show or hide the monitor"),
             ("Right stick", "in a match: turn"),
             ("Left stick", "in a match: walk in your area"),
             ("Click right stick", "keyboard for names and searches"),

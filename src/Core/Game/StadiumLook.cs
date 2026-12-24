@@ -19,8 +19,10 @@ public static class StadiumLook
     private static bool _on;
     private static float _nextCheck;
     private static Stadium _stadium;
-    private sealed class Stand { public StadiumStand Source; public Renderer Probe; public readonly List<(Renderer r, bool shadowOnly)> Shown = new(); }
+    private sealed class Stand { public StadiumStand Source; public Renderer Probe; public readonly List<(Renderer r, bool shadowOnly, int layer)> Shown = new(); }
     private static List<Stand> _stands;
+    /// <summary>The match camera does not draw this layer, so what is shown again here stays out of its way and of the pitch-side monitor.</summary>
+    private const int EyesOnly = 27;
     private static readonly List<(Material m, float v)> Sheen = new();
     private static readonly List<Material> Crowd = new();
     private static readonly int SheenId = Shader.PropertyToID("_FuzzyIntensity");
@@ -63,7 +65,7 @@ public static class StadiumLook
         {
             if (s.Source == null) continue;
             var hidden = s.Source.CullingModeMapping;
-            if (hidden == null || hidden.Count == 0) continue;
+            if (hidden == null || hidden.Count == 0) { if (s.Shown.Count > 0) Forget(s); continue; }
             if (s.Probe != null && s.Probe.enabled && s.Probe.shadowCastingMode != ShadowCastingMode.ShadowsOnly) continue;
             Show(s, hidden);
         }
@@ -72,8 +74,7 @@ public static class StadiumLook
     private static void Show(Stand s, Il2CppSystem.Collections.Generic.Dictionary<int, ICullFromCameraContainer.CullingMode> hidden)
     {
         int n = 0;
-        s.Shown.Clear();
-        s.Probe = null;
+        Forget(s);
         foreach (var r in s.Source.RenderersToCull)
         {
             if (r == null || !hidden.ContainsKey(r.GetInstanceID())) continue;
@@ -81,7 +82,8 @@ public static class StadiumLook
             if (shadowOnly) r.shadowCastingMode = ShadowCastingMode.On;
             else if (!r.enabled) r.enabled = true;
             else continue;
-            s.Shown.Add((r, shadowOnly));
+            s.Shown.Add((r, shadowOnly, r.gameObject.layer));
+            r.gameObject.layer = EyesOnly;
             s.Probe = r;
             n++;
         }
@@ -89,12 +91,21 @@ public static class StadiumLook
         Log.Detail($"Roof shown again: {s.Source.name}, {n} parts");
     }
 
+    private static void Forget(Stand s)
+    {
+        foreach (var (r, _, layer) in s.Shown) if (r != null) r.gameObject.layer = layer;
+        s.Shown.Clear();
+        s.Probe = null;
+    }
+
     private static void HideAgain(Stand s)
     {
         if (s.Source == null || s.Shown.Count == 0) return;
+        var shown = s.Shown.ToArray();
+        Forget(s);
         var hidden = s.Source.CullingModeMapping;
         if (hidden == null || hidden.Count == 0) return;
-        foreach (var (r, shadowOnly) in s.Shown)
+        foreach (var (r, shadowOnly, _) in shown)
         {
             if (r == null || !hidden.ContainsKey(r.GetInstanceID())) continue;
             if (shadowOnly) r.shadowCastingMode = ShadowCastingMode.ShadowsOnly; else r.enabled = false;

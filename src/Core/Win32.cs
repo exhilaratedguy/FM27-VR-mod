@@ -89,12 +89,25 @@ public static unsafe class Win32
         return GetForegroundWindow() == w;
     }
 
+    /// <summary>
+    /// The part of the window that holds the game picture. In a full-screen resolution of another shape than the monitor,
+    /// black bars fill the rest.
+    /// </summary>
+    private static void PictureIn(in RECT client, out float x, out float y, out float w, out float h)
+    {
+        x = y = 0f; w = client.R; h = client.B;
+        float aspect = UnityEngine.Screen.width / (float)Math.Max(1, UnityEngine.Screen.height);
+        if (w / h > aspect * 1.005f) { w = h * aspect; x = (client.R - w) * 0.5f; }
+        else if (w / h < aspect * 0.995f) { h = w / aspect; y = (client.B - h) * 0.5f; }
+    }
+
     /// <summary>Puts the Windows cursor at a position given as a fraction of the game picture (0,0 = top left).</summary>
     public static void MoveCursor(float u, float v)
     {
         IntPtr w = GameWindow;
-        if (w == IntPtr.Zero || !GetClientRect(w, out RECT r)) return;
-        var p = new POINT { X = (int)(u * (r.R - 1) + 0.5f), Y = (int)(v * (r.B - 1) + 0.5f) };
+        if (w == IntPtr.Zero || !GetClientRect(w, out RECT r) || r.B < 2) return;
+        PictureIn(r, out float x, out float y, out float pw, out float ph);
+        var p = new POINT { X = (int)(x + u * (pw - 1f) + 0.5f), Y = (int)(y + v * (ph - 1f) + 0.5f) };
         ClientToScreen(w, ref p);
         SetCursorPos(p.X, p.Y);
     }
@@ -107,7 +120,8 @@ public static unsafe class Win32
         if (w == IntPtr.Zero || !GetClientRect(w, out RECT r) || r.R < 2 || r.B < 2 || !GetCursorPos(out POINT p)) return false;
         var o = new POINT();
         ClientToScreen(w, ref o);
-        u = (p.X - o.X) / (float)(r.R - 1); v = (p.Y - o.Y) / (float)(r.B - 1);
+        PictureIn(r, out float x, out float y, out float pw, out float ph);
+        u = (p.X - o.X - x) / (pw - 1f); v = (p.Y - o.Y - y) / (ph - 1f);
         return u >= 0f && u <= 1f && v >= 0f && v <= 1f;
     }
 

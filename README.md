@@ -31,7 +31,7 @@ BepInEx
 
 ### Steps
 
-1. Download **[FM27VR-1.0.0.zip](https://github.com/exhilaratedguy/FM27-VR-mod/releases/download/v1.0.0/FM27VR-1.0.0.zip)**. On the [release page](https://github.com/exhilaratedguy/FM27-VR-mod/releases/latest), do not take *Source code*: that is not the mod.
+1. Download **[FM27VR-1.1.0.zip](https://github.com/exhilaratedguy/FM27-VR-mod/releases/download/v1.1.0/FM27VR-1.1.0.zip)**. On the [release page](https://github.com/exhilaratedguy/FM27-VR-mod/releases/latest), do not take *Source code*: that is not the mod.
 2. Extract the zip. Inside is one folder named `BepInEx`.
 3. Close the game and open the game folder. In Steam, right-click Football Manager 27 and choose *Manage > Browse local files*.
 4. Drag the `BepInEx` folder from the zip into the game folder. Windows adds the mod to the `BepInEx` folder you already have. Your other mods stay as they are.
@@ -48,24 +48,26 @@ If BepInEx opens a console window next to the game, you can hide it: set `Enable
 
 The game appears in the headset a few seconds after its window opens. The order of 2 and 3 does not matter: VR starts as soon as SteamVR runs. Without SteamVR the game runs flat, as if the mod were not there.
 
-Face the direction you want to be the front and **hold B or Y** to recentre. You can sit or stand.
+Face the direction you want to be the front and **hold B or Y** to recentre. The game's screen comes along and is straight in front of you again. You can sit or stand.
 
 ### Controls
 
 | | |
 |---|---|
 | Trigger | click what the pointer touches (either hand) |
-| A / X | right click |
+| A / X, pointing at the screen | right click |
 | Stick up / down, pointing at the screen | scroll |
-| Hold grip | move the screen; stick up / down resizes it. The place is remembered |
+| Hold grip, pointing at the screen | move the screen; stick up / down resizes it. The place is remembered until you recentre |
 | B / Y, short | in a match: show or hide the match panel |
-| B / Y, held | recentre |
+| B / Y, held | recentre, and bring the screen back in front of you |
 | Right stick left / right | in a match: turn |
 | Left stick, not pointing at the screen | in a match: walk in your technical area. The place is remembered |
+| A / X, not pointing at the screen | in a match: show or hide the pitch-side monitor |
+| Hold grip, pointing at the monitor | in a match: carry the monitor |
 | Click right stick | keyboard, for save names and searches |
 | Click left stick | controls card |
 
-With a real keyboard: Ctrl+F9 recentre, Ctrl+F10 match panel, Ctrl+F11 controls card. The mouse keeps working.
+With a real keyboard: Ctrl+F9 recentre, Ctrl+F10 match panel, Ctrl+F11 controls card, Ctrl+F12 monitor. The mouse keeps working.
 
 ### In a match
 
@@ -77,9 +79,13 @@ These pictures show the game window on the PC, which mirrors the headset. In the
 
 During play, the game's match bar floats low in front of you, so you look over it at the pitch. Pages that need the whole screen, such as tactics or the team talk, open on the big screen while the stadium stays around you. The same happens between highlights.
 
+![The pitch-side monitor next to the touchline, showing the match camera](assets/screenshots/monitor.jpg)
+
+**The pitch-side monitor** stands next to you and shows the match camera, replays included, like the screen the staff watch on the bench. Between highlights it keeps the last picture. Point at it and hold grip to carry it anywhere in your area. While you hold it, stick up / down moves it away or closer, and left / right makes it smaller or larger. The other stick still walks or turns, so you can take the monitor with you. The place is remembered. Which camera it shows is set in the match settings below.
+
 Match settings (the gear next to the score) that suit VR:
 
-- **Camera:** Broadcast or any other 3D camera. It does not change where you stand. With *2D Classic* the players around you are flat discs, the pitch is shown on the big screen, and the frame rate halves.
+- **Camera:** Broadcast or any other 3D camera. It does not change where you stand, only what the pitch-side monitor shows. With *2D Classic* the players around you are flat discs, the pitch is shown on the big screen, and the frame rate halves.
 - **Highlights:** Comprehensive or Full Match, to be in the stadium for longer stretches.
 - **Text Scaling:** Large, if the panels are hard to read.
 
@@ -103,6 +109,10 @@ Match settings (the gear next to the score) that suit VR:
 | `[Performance] AutoQuality` | true | lowers sharpness and shadows in small steps when the graphics card cannot keep up |
 | `[Controls] SnapTurn` | true | turn in steps. `false` turns smoothly |
 | `[Controls] PointerTilt` | -45 | raises (+) or lowers (-) the pointer in degrees. The default suits the PICO 4 Ultra. With another headset, try 0 if it points too low |
+| `[Picture] Brightness`, `Contrast`, `Saturation` | 0.85, 1.08, 1.06 | the colours of the stadium in the headset. 1 is the game's own look, which is made for its camera high above the pitch and looks pale from the touchline |
+| `[Pitch-side monitor] Visible` | true | the monitor that shows the match camera |
+| `[Pitch-side monitor] PicturesPerSecond` | 45 | how often its picture is refreshed while you can see it. It stays there; only a PC that is far too slow gets a third fewer. Lower is less work |
+| `[Pitch-side monitor] Shadows` | false | shadows in its picture. They can make the headset stutter |
 | `[Technical area] ShowOwnManager` | false | show your manager's figure next to you |
 | `[General] Enabled` | true | `false` switches VR off without uninstalling |
 

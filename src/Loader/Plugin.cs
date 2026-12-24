@@ -23,7 +23,7 @@ public interface ICoreModule
 [BepInPlugin(Guid, Name, Version)]
 public sealed class Plugin : BasePlugin
 {
-    public const string Guid = "fm27vr", Name = "FM27 VR", Version = "1.0.0";
+    public const string Guid = "fm27vr", Name = "FM27 VR", Version = "1.1.0";
 
     public static Plugin Instance { get; private set; }
     public static string PluginDir { get; private set; }

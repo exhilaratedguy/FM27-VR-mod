@@ -96,6 +96,8 @@ public sealed class MatchWatch
         // Managers appear at the origin until the match places them.
         if (Mathf.Abs(manager.x) < 25f) return;
         _spotReal = true;
+        // When VR connects during a match, the manager may be sitting on the bench: stay in front of it.
+        manager.x = Mathf.Clamp(manager.x, -36.4f, 36.4f);
         Take(manager, "manager stands here");
     }
 
